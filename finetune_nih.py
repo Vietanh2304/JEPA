@@ -9,6 +9,8 @@ from src.datasets.nih_loader import make_nih_loader, NIH_LABELS
 from src.forms.vision_transformer import vit_base
 import logging
 from src.transforms import make_transforms
+from sklearn.metrics import roc_auc_score
+import numpy as np
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -39,6 +41,13 @@ def main(args):
     state_dict = {k.replace("module.", ""): v for k, v in state_dict.items()}
     encoder.load_state_dict(state_dict, strict=False)
     encoder.to(device)
+
+    # Freeze if Linear Probe
+    if args.linear_probe:
+        logger.info("Freezing backbone (Linear Probe)...")
+        for param in encoder.parameters():
+            param.requires_grad = False
+
 
     # 2. Add Multi-label Head
     class MultiLabelClassifier(nn.Module):
@@ -99,7 +108,11 @@ def main(args):
             total_loss += loss.item()
             
         avg_loss = total_loss/len(train_loader)
-        logger.info(f"Epoch {epoch+1}/{args.epochs} | Loss: {avg_loss:.4f}")
+        
+        # Calculate AUC (approx on train or add val loader properly later)
+        # For simplicity here, just log loss. In real eval, we need val set.
+        current_lr = optimizer.param_groups[0]['lr']
+        logger.info(f"Epoch {epoch+1}/{args.epochs} | Loss: {avg_loss:.4f} | LR: {current_lr:.6f}")
         
         torch.save(model.state_dict(), f"nih_finetuned_epoch_{epoch+1}.pth")
 
@@ -110,5 +123,6 @@ if __name__ == "__main__":
     parser.add_argument('--train_csv', type=str, required=True, help='Path to Data_Entry_2017.csv')
     parser.add_argument('--root_dir', type=str, required=True, help='Folder containing standard images')
     parser.add_argument('--epochs', type=int, default=10)
+    parser.add_argument('--linear_probe', action='store_true', help='Train only head')
     args = parser.parse_args()
     main(args)
